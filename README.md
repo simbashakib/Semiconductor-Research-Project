@@ -1,93 +1,56 @@
 # Semiconductor Supply-Chain Alpha
 
-A learning-led quantitative research project investigating whether upstream
-semiconductor material prices and supplier-equity movements help predict future
-semiconductor equity returns over **1, 5, 20, and 60 trading days**.
+A Python research project on whether returns from economically linked companies
+and a copper futures fund improve forecasts of semiconductor equity returns.
+The study covers 2010–2025 and forecasts returns over **1, 5, 20 and 60 US
+trading sessions**.
 
-The study will examine information transmission in both directions, common market
-movements, plausible economic mechanisms, out-of-sample predictability, and
-realistic implementation. Negative findings are valid research outcomes.
+The rolling models found same-day co-movement but no reliable incremental
+forecast improvement. In the main Entegris → TSMC test, adding Entegris history
+increased next-session forecast MSE by **2.18%** in 2023–2025. No specification
+qualified for trading research.
 
-## Current status
+Start with the [research report](reports/findings.md) and the
+[executed forecast notebook](notebooks/03_forecast_validation.ipynb).
+The [fixed design](reports/design.md), [all forecast scores](reports/forecast_scores.csv)
+and [data audit](reports/data_audit.csv) document the evaluation.
 
-As of 12 November 2026, setup and the initial descriptive equity investigation
-are complete. The [equity notebook](notebooks/01_semiconductor_equity_analysis.ipynb)
-compares daily returns, SPY-adjusted correlations, business subgroups, and two
-development subperiods. Positive shared variation remains after SPY adjustment
-in both periods and is stronger in 2016–2022. This is descriptive evidence;
-causes, statistical significance, and predictive usefulness have not been tested.
+The follow-up [trading report](reports/trading_findings.md) tests executable
+five-session returns using pooled ridge forecasts and a simpler linked-stock
+ranking. It extends the data to November 2026 and compares both rules with
+matched controls after trading and borrow costs. Both linked rules gained in
+the 2026 test and lost money in the 2023–2025 replay. See the
+[executed backtest notebook](notebooks/04_trading_backtest.ipynb) and
+[fixed trading design](reports/trading_design.md).
 
-The [industry map](references/map%20of%20the%20space.md) provides the supply-chain
-overview. Candidate-specific supplier verification and the literature review
-remain open. Basket construction and a dedicated covariance analysis are deferred
-as recorded in the protocol. The next step is to select and verify one upstream
-relationship before acquiring its data.
+The [original equity notebook](notebooks/01_semiconductor_equity_analysis.ipynb)
+and [Entegris–TSMC pilot](notebooks/02_upstream_relationships.ipynb) show how the
+hypotheses developed. The [industry map](references/map%20of%20the%20space.md)
+and [supplier note](references/entegris_tsmc.md) provide economic context.
 
-Exploratory equity data cover 2010–2022. The agreed 2023–2025 final test period
-is reserved and excluded from this notebook. The current notebook downloads
-fresh Yahoo data on each run; an exact raw snapshot for the saved results is
-not established, so revisions may change future reruns.
+## Reproduce the forecast study
 
-## Research scope
-
-The original equity universe comprises NVIDIA, AMD, Broadcom, TSMC, Micron,
-Intel, and ASML, grouped by their supply-chain roles. Initial upstream candidates
-include SUMCO, Siltronic, Entegris, Linde, and copper. Commercial relationships,
-economic exposures, and data suitability require verification.
-
-See [research_protocol.md](research_protocol.md) for the agreed roadmap and
-research standards, [research_log.md](research_log.md) for dated progress, and
-[AGENTS.md](AGENTS.md) for the working and teaching approach.
-
-## Python and VS Code setup
-
-Install Conda and the Microsoft Python and Jupyter extensions for VS Code.
-From the project root, create the environment using the supplied specification.
+Create the project environment from the repository root.
 
 ```bash
 conda env create -f environment.yml
 conda activate semiconductor-research
-python --version
+python src/acquire_prices.py development
+python src/acquire_prices.py final
+python src/acquire_prices.py trading_final
+python -m unittest discover -s tests -v
 ```
 
-If this environment already exists, activate it directly. The specification
-records Python 3.12.15, ipykernel 7.3.0, and the direct research-library versions
-verified in the project environment on 12 November 2026. Conda and pip resolve
-their dependencies during creation; this is not a complete lock of transitive
-dependencies or a guarantee that historical data will remain unchanged.
+Open `notebooks/03_forecast_validation.ipynb` or
+`notebooks/04_trading_backtest.ipynb` in VS Code, select the
+`semiconductor-research` kernel, and choose **Run All**. Use any matching
+snapshot pairs (.csv and .json) already present under `data/raw/`. The
+original forecast study uses the first two snapshots.
+The downloader refuses to overwrite snapshots. The executed notebook contains
+the retrieval timestamps and SHA-256 hashes of the inputs used in the report.
+Fresh Yahoo downloads can differ if the provider revises its history.
 
-Open a Jupyter notebook in VS Code and use **Select Kernel** to select the
-`semiconductor-research` Python environment. Check `sys.executable` in a cell
-to confirm which interpreter executes the notebook. On the current machine,
-the expected interpreter is
-`/opt/anaconda3/envs/semiconductor-research/bin/python`.
-
-The specification includes NumPy, pandas, Matplotlib, Seaborn, statsmodels, and
-yfinance. Add further libraries when the research requires them and record the
-change in the environment specification and research log.
-
-## Repository layout
-
-| Path | Purpose |
-| --- | --- |
-| `notebooks/` | Research explanations, code, results, and interpretation |
-| `src/` | Reusable Python functions |
-| `tests/` | Verification of important calculations |
-| `data/raw/` | Original downloaded data |
-| `data/processed/` | Reproducible transformations |
-| `references/` | Sources and research notes |
-| `reports/` | Written findings and final outputs |
-
-Git excludes local datasets, environments, credentials, and generated caches.
-Document data acquisition and transformations in tracked research files so the
-study can be reproduced. Empty directories are created locally as needed because
-Git tracks files. To recreate the layout after cloning, run the following.
-
-```bash
-mkdir -p notebooks src tests data/raw data/processed references reports
-```
-
-## Version control
-
-Simba reviews changes, commits, and pushes using GitHub Desktop or the terminal
-as part of learning the research workflow.
+Raw vendor tables and session-level forecasts stay under the ignored
+`data/raw/` and `data/processed/` directories. The repository carries the
+pipeline, aggregate evidence and saved notebook outputs. The local research
+protocol and log document project decisions.
