@@ -1,12 +1,14 @@
 """Build dated features and compare rolling forecast rules on identical rows."""
 
+from itertools import product
+
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 from scipy.stats import norm
 from statsmodels.stats.multitest import multipletests
 
-from .acquire_prices import EQUITIES, TICKERS, read_snapshot
+from .acquire_prices import EQUITIES, TICKERS, research_snapshots
 
 HORIZONS = (1, 5, 20, 60)
 WINDOWS = (504, 252)
@@ -22,8 +24,7 @@ def load_prices(through="final"):
         raise ValueError(f"Unknown forecast sample: {through}")
     tables = []
     audit = []
-    for period in ("development", "final") if through == "final" else ("development",):
-        raw, _ = read_snapshot(period)
+    for period, raw, _ in research_snapshots(through):
         close = raw["Adj Close"][list(TICKERS)]
         volume = raw["Volume"][list(TICKERS)]
         for ticker in TICKERS:
@@ -204,12 +205,26 @@ def loss_inference(difference, lags):
     return mean - 1.96 * se, mean + 1.96 * se, norm.sf(mean / se) if se > 0 else 1.0
 
 
-def score(predictions):
+def score(predictions, sessions):
+    """Score forecasts spaced on a complete exchange calendar for Bartlett HAC."""
+    if not sessions.is_unique or not sessions.is_monotonic_increasing:
+        raise ValueError("Scoring sessions must be sorted and unique")
     metrics = []
     keys = ["period", "window", "source", "target", "horizon"]
     for key, block in predictions.groupby(keys, sort=False):
         block = block.sort_values("origin")
         horizon = key[-1]
+        origin = sessions.get_indexer(block["origin"])
+        target = sessions.get_indexer(block["target_date"])
+        if np.any(origin < 0) or np.any(target - origin != horizon):
+            raise ValueError(f"Forecast dates do not match the scored horizon: {key}")
+        if np.any(np.diff(origin) != 1):
+            raise ValueError(f"Forecast origins must be consecutive and unique for HAC: {key}")
+        if (
+            "train_last_target" in block
+            and not block["train_last_target"].le(block["origin"]).all()
+        ):
+            raise ValueError(f"Training outcomes must be known at the forecast origin: {key}")
         squared = (
             block[["mean", "baseline", "signal", "relationship"]]
             .sub(block["actual"], axis=0)
@@ -258,5 +273,10 @@ def trading_candidates(metrics):
     rows["passes"] = rows["gain_pct"].gt(0) & (
         rows["window"].eq(252) | (rows["gain_vs_mean_pct"].gt(0) & rows["p_holm"].lt(0.05))
     )
-    by_spec = rows.groupby(["source", "target", "horizon", "model"])["passes"].agg(["sum", "size"])
-    return by_spec.loc[by_spec["size"].eq(4) & by_spec["sum"].eq(4)]
+    spec = ["source", "target", "horizon", "model"]
+    passes = rows.set_index([*spec, "period", "window"])["passes"]
+    expected = pd.MultiIndex.from_tuples(product(EVAL, WINDOWS), names=["period", "window"])
+    if not passes.index.is_unique:
+        raise ValueError("Duplicate forecast scores in the trading gate")
+    by_spec = passes.unstack(["period", "window"]).reindex(columns=expected)
+    return by_spec.loc[by_spec.eq(True).all(axis=1)]

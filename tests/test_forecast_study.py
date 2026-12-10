@@ -4,7 +4,14 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-from src.forecast_study import EQUITIES, HORIZONS, feature_table, forecast_pair
+from src.forecast_study import (
+    EQUITIES,
+    HORIZONS,
+    feature_table,
+    forecast_pair,
+    score,
+    trading_candidates,
+)
 
 
 class ForecastTimingTests(unittest.TestCase):
@@ -48,7 +55,7 @@ class ForecastTimingTests(unittest.TestCase):
                 self.assertAlmostEqual(row.actual, expected_actual)
                 self.assertTrue(forecasts["train_last_target"].le(forecasts["origin"]).all())
                 altered = prices.copy()
-                altered.loc[row.target_date :, "TSM"] += 0.025
+                altered.iloc[decision + 1 :] += 0.025
                 altered_row = forecast_pair(
                     altered, "ENTG", "TSM", horizon, "development", 504
                 ).iloc[0]
@@ -59,6 +66,37 @@ class ForecastTimingTests(unittest.TestCase):
                     ),
                 )
                 self.assertNotAlmostEqual(row.actual, altered_row.actual)
+
+    def test_forecast_gate_requires_unique_evidence_at_each_window_and_period(self):
+        base = dict(
+            source="ENTG",
+            target="TSM",
+            horizon=1,
+            model="signal",
+            reference="baseline",
+            gain_pct=1,
+            gain_vs_mean_pct=1,
+            p_holm=0.01,
+        )
+        first = dict(base, period="development", window=504)
+        self.assertTrue(trading_candidates(pd.DataFrame([first])).empty)
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            trading_candidates(pd.DataFrame([first] * 4))
+        rows = [
+            dict(base, period=period, window=window)
+            for period in ("development", "final")
+            for window in (504, 252)
+        ]
+        self.assertEqual(len(trading_candidates(pd.DataFrame(rows))), 1)
+
+    def test_score_rejects_calendar_gaps_and_wrong_horizons(self):
+        returns = self.returns
+        predictions = forecast_pair(returns, "ENTG", "TSM", 5, "development", 504)
+        self.assertEqual(len(score(predictions, returns.index)), 3)
+        with self.assertRaisesRegex(ValueError, "consecutive and unique"):
+            score(predictions.drop(index=5), returns.index)
+        with self.assertRaisesRegex(ValueError, "scored horizon"):
+            score(predictions.assign(target_date=predictions["origin"]), returns.index)
 
 
 if __name__ == "__main__":

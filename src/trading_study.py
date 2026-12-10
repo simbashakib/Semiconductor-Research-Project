@@ -3,9 +3,9 @@
 import numpy as np
 import pandas as pd
 
-from .acquire_prices import read_snapshot
+from .acquire_prices import research_snapshots, snapshot_provenance
 from .forecast_study import HORIZONS, LINKS
-from .portfolio import BORROW_BPS, TRADING_BPS, portfolio_metrics, simulate
+from .portfolio import BORROW_BPS, TRADING_BPS, ExecutionBars, portfolio_metrics, simulate
 
 TRADED = tuple(sorted({stock for pair in LINKS for stock in pair}))
 PEERS = ("AMD", "AVGO", "INTC")
@@ -17,7 +17,7 @@ PENALTY = 0.1
 PERIOD_BOUNDS = {
     "Development": ("2016-01-01", "2023-01-01"),
     "Historical replay": ("2023-01-01", "2026-01-01"),
-    "2026 test": ("2026-01-01", "2026-12-01"),
+    "2026 replay": ("2026-01-01", "2026-12-01"),
 }
 PAIR_BASELINES = {
     "Linked ridge": "Own ridge",
@@ -27,62 +27,42 @@ PAIR_BASELINES = {
 
 def load_bars(include_2026=True):
     """Read local snapshots, verify their hashes and reconcile the series seams."""
-    close, opens = [], []
+    adjusted_closes = []
+    execution = {field: [] for field in ("Open", "Close", "Dividends")}
     audit = []
-    parts = ["development", "final"] + (["trading_final"] if include_2026 else [])
-    previous_raw = None
-    for part in parts:
-        raw, manifest = read_snapshot(part)
-        bars = {field: raw[field][list(ASSETS)] for field in ("Adj Close", "Close", "Open")}
-        for field, values in bars.items():
-            if not np.isfinite(values).all().all() or values.le(0).any().any():
-                raise ValueError(f"Non-positive or missing {field} in {part}")
-        adjusted_close = bars["Adj Close"]
-        adjusted_open = bars["Open"] * (adjusted_close / bars["Close"])
-        if part == "final":
-            actions = raw[["Dividends", "Stock Splits"]].iloc[0]
-            if (
-                actions.reindex(pd.MultiIndex.from_product([["Dividends", "Stock Splits"], ASSETS]))
-                .ne(0)
-                .any()
-            ):
-                raise ValueError("A corporate action requires review at the 2023 seam")
-            old_factor = previous_raw["Adj Close"].iloc[-1] / previous_raw["Close"].iloc[-1]
-            new_factor = bars["Adj Close"].iloc[0] / bars["Close"].iloc[0]
-            np.testing.assert_allclose(old_factor, new_factor, rtol=5e-5)
-        if part == "trading_final":
-            overlap = close[-1].index.intersection(adjusted_close.index)
-            if len(overlap) < 10:
-                raise ValueError("Insufficient overlap for the 2026 seam")
-            for field in ("Close", "Open"):
-                np.testing.assert_allclose(
-                    previous_raw[field].loc[overlap], bars[field].loc[overlap], rtol=5e-5
-                )
-            ratio = close[-1].loc[overlap] / adjusted_close.loc[overlap]
-            scale = ratio.median()
-            np.testing.assert_allclose(ratio.div(scale), 1.0, rtol=5e-5)
-            np.testing.assert_allclose(
-                opens[-1].loc[overlap], adjusted_open.loc[overlap].mul(scale), rtol=5e-5
-            )
-            adjusted_close = adjusted_close.loc["2026":].mul(scale)
-            adjusted_open = adjusted_open.loc["2026":].mul(scale)
-        if raw["Volume"][list(TRADED)].eq(0).any().any():
+    through = "trading_final" if include_2026 else "final"
+    for part, raw, manifest in research_snapshots(through):
+        bars = {field: raw[field][list(ASSETS)] for field in (*execution, "Adj Close")}
+        if raw["Volume"][list(TRADED)].le(0).any().any():
             raise ValueError(f"A traded stock has a zero-volume session in {part}")
-        close.append(adjusted_close)
-        opens.append(adjusted_open)
-        previous_raw = bars
+        if "Capital Gains" in raw:
+            capital_gains = raw["Capital Gains"]
+            capital_gains = capital_gains.loc[:, capital_gains.columns.isin(ASSETS)]
+            if capital_gains.ne(0).any().any():
+                raise ValueError(f"Unsupported capital-gains distribution in {part}")
+        adjusted_close = bars["Adj Close"]
+        adjusted_closes.append(adjusted_close)
+        for field in execution:
+            execution[field].append(bars[field].loc[adjusted_close.index])
         audit.append(
             dict(
-                snapshot=part,
-                rows=len(raw),
+                **snapshot_provenance(part, manifest),
+                rows=manifest["rows"],
                 used=len(adjusted_close),
                 first=adjusted_close.index[0].date(),
                 last=adjusted_close.index[-1].date(),
-                retrieved_utc=manifest["retrieved_utc"],
-                sha256=manifest["sha256"],
             )
         )
-    return pd.concat(close), pd.concat(opens), pd.DataFrame(audit)
+    fills = ExecutionBars(*(pd.concat(execution[field]) for field in execution))
+    adjusted_close = pd.concat(adjusted_closes)
+    # The dividend implied by the adjusted-close factor must match cash per
+    # share in the restated OHLC units, including at snapshot boundaries.
+    factor = adjusted_close / fills.close
+    implied_yield = 1 - factor.shift(1).div(factor)
+    cash_yield = fills.dividends.div(fills.close.shift(1))
+    if not np.allclose(implied_yield.iloc[1:], cash_yield.iloc[1:], atol=5e-5):
+        raise ValueError("The adjusted-close series disagrees with execution cash dividends")
+    return adjusted_close, fills, pd.DataFrame(audit)
 
 
 def residual_returns(returns):
@@ -111,9 +91,11 @@ def residual_returns(returns):
     return pd.DataFrame(residuals)
 
 
-def make_panel(adjusted_close, adjusted_open):
-    if not adjusted_close.index.equals(adjusted_open.index):
+def make_panel(adjusted_close, bars):
+    if not adjusted_close.index.equals(bars.open.index):
         raise ValueError("The signal and execution session calendars must match")
+    if not np.isfinite(adjusted_close).all().all() or adjusted_close.le(0).any().any():
+        raise ValueError("Signal close prices must be positive and finite")
     raw_returns = adjusted_close.pct_change(fill_method=None)
     residuals = residual_returns(raw_returns)
     feature_columns = []
@@ -135,9 +117,10 @@ def make_panel(adjusted_close, adjusted_open):
     )
     features = np.stack([frame[list(TRADED)].to_numpy() for frame, _ in feature_columns], axis=2)
     names = [name for _, name in feature_columns]
-    forwards = (
-        adjusted_open[list(TRADED)].shift(-(HOLD + 1)) / adjusted_open[list(TRADED)].shift(-1) - 1
-    )
+    opens = bars.open[list(TRADED)]
+    dividends = bars.dividends[list(TRADED)].rolling(HOLD).sum()
+    exit_value = (opens + dividends).shift(-(HOLD + 1))
+    forwards = exit_value.div(opens.shift(-1)) - 1
     target = forwards.sub(forwards.mean(axis=1, skipna=False), axis=0)
     return features, names, n_own, target
 
@@ -176,18 +159,19 @@ def walk_forward(panel, window=TRAIN_WINDOW, penalty=PENALTY, include_ols=True):
     features, names, n_own, target = panel
     dates = target.index
     values = target.to_numpy()
-    eligible_training = np.flatnonzero(
-        np.isfinite(features).all(axis=(1, 2)) & np.isfinite(values).all(axis=1)
-    )
+    if not np.isfinite(values[: -(HOLD + 1)]).all():
+        raise ValueError("A scheduled holding period has a missing return")
+    # Truncate only the tail whose scheduled exit is beyond the replay cutoff.
+    eligible_origins = np.flatnonzero(np.isfinite(features[: -(HOLD + 1)]).all(axis=(1, 2)))
     output = []
-    for origin in eligible_training:
+    for origin in eligible_origins:
         if dates[origin].year < 2016:
             continue
         # A row with origin j has its target known at open j+6.
-        stop = eligible_training.searchsorted(origin - (HOLD + 1), side="right")
+        stop = eligible_origins.searchsorted(origin - (HOLD + 1), side="right")
         if stop < window:
             continue
-        fit_rows = eligible_training[stop - window : stop]
+        fit_rows = eligible_origins[stop - window : stop]
         train_x = features[fit_rows].reshape(-1, features.shape[2])
         train_y = values[fit_rows].reshape(-1)
         test_x = features[origin]
@@ -215,49 +199,97 @@ def walk_forward(panel, window=TRAIN_WINDOW, penalty=PENALTY, include_ols=True):
     return pd.concat(output).reset_index().set_index(["origin", "ticker"]).sort_index()
 
 
-def select_schedule(scores, period, offset=0):
+def select_schedule(scores, period, offset=0, *, sessions=None):
+    if not isinstance(offset, (int, np.integer)) or not 0 <= offset < HOLD:
+        raise ValueError(f"Rebalance offset must be an integer from 0 to {HOLD - 1}")
+    tickers = scores.index.get_level_values("ticker")
+    if (
+        not scores.index.is_unique
+        or not tickers.isin(TRADED).all()
+        or not scores.groupby(level="origin").size().eq(len(TRADED)).all()
+    ):
+        raise ValueError("Each origin must contain one score for each traded stock")
+    if (
+        "train_last_exit" in scores
+        and not scores["train_last_exit"].le(scores.index.get_level_values("origin")).all()
+    ):
+        raise ValueError("Training exits must be known when scores are formed")
+    dates = (
+        scores[["entry", "exit"]]
+        .reset_index()
+        .drop(columns="ticker")
+        .drop_duplicates()
+        .set_index("origin")
+        .sort_index()
+    )
+    if (
+        not dates.index.is_unique
+        or not dates["entry"].is_unique
+        or not dates["exit"].is_unique
+        or not (dates["entry"].gt(dates.index) & dates["exit"].gt(dates["entry"])).all()
+    ):
+        raise ValueError("Stock scores must share one chronological entry and exit per origin")
+    if sessions is not None:
+        if not sessions.is_unique or not sessions.is_monotonic_increasing:
+            raise ValueError("Execution sessions must be sorted and unique")
+        origin, entry, exit_ = (
+            sessions.get_indexer(series) for series in (dates.index, dates["entry"], dates["exit"])
+        )
+        if np.any(origin < 0) or np.any(entry - origin != 1) or np.any(exit_ - entry != HOLD):
+            raise ValueError(
+                "Scores must enter next session and exit after the fixed holding period"
+            )
+        if np.any(np.diff(origin) != 1):
+            raise ValueError(
+                "Scores must cover consecutive sessions before selecting rebalance dates"
+            )
+
     start, end = PERIOD_BOUNDS[period]
-    eligible = scores.loc[
-        (scores.index.get_level_values("origin") >= start) & scores["exit"].lt(end)
-    ]
-    if eligible.empty:
-        raise ValueError(f"No eligible trades for {period}")
-    origins = eligible.index.get_level_values("origin").unique()[offset::HOLD]
-    selected = eligible.loc[eligible.index.get_level_values("origin").isin(origins)]
-    dates = selected.groupby(level="origin")[["entry", "exit"]].first()
+    dates = dates.loc[(dates.index >= start) & dates["exit"].lt(end)].iloc[offset::HOLD]
+    if dates.empty:
+        raise ValueError(f"No eligible trades for {period} at offset {offset}")
     if not np.array_equal(dates["entry"].iloc[1:], dates["exit"].iloc[:-1]):
         raise ValueError("Strategy schedule must have adjacent nonoverlapping holding periods")
+    selected = scores.loc[scores.index.get_level_values("origin").isin(dates.index)].sort_index()
     return selected, dates
 
 
 def rank_weights(schedule, score_name):
-    weights = pd.DataFrame(0.0, index=schedule["entry"].unique(), columns=list(TRADED))
+    orders = {}
     for _, group in schedule.groupby(level="origin"):
-        # The input index is alphabetically sorted and the sorting algorithm is stable.
-        ranked = group[score_name].sort_values(kind="stable").index.get_level_values("ticker")
-        entry = group["entry"].iloc[0]
-        weights.loc[entry, ranked[:2]] = -0.25
-        weights.loc[entry, ranked[-2:]] = 0.25
-    return weights
+        entries = group["entry"].unique()
+        if len(entries) != 1 or pd.isna(entries[0]) or entries[0] in orders:
+            raise ValueError("Stock scores must share a unique entry date per origin")
+        scores = group[score_name].droplevel("origin")
+        if set(scores.index) != set(TRADED) or not scores.index.is_unique:
+            raise ValueError("Each origin must contain one score for each traded stock")
+        if not np.isfinite(scores).all():
+            raise ValueError("Scores must be finite")
+        target = pd.Series(0.0, index=scores.index)
+        for direction in (-1, 1):
+            signed = direction * scores
+            cutoff = signed.nlargest(2).iloc[-1]
+            inside = signed.gt(cutoff)
+            tied = signed.eq(cutoff)
+            slots = inside + tied * (2 - inside.sum()) / tied.sum()
+            target += 0.25 * direction * slots
+        orders[entries[0]] = target
+    return pd.DataFrame.from_dict(orders, orient="index").reindex(columns=list(TRADED))
 
 
-def backtest(
-    scores, adjusted_open, period, offset=0, trading_bps=TRADING_BPS, borrow_bps=BORROW_BPS
-):
-    schedule, dates = select_schedule(scores, period, offset)
+def backtest(scores, bars, period, offset=0, trading_bps=TRADING_BPS, borrow_bps=BORROW_BPS):
+    schedule, dates = select_schedule(scores, period, offset, sessions=bars.open.index)
     terminal = dates["exit"].iloc[-1]
     paths = {
-        name: simulate(
-            adjusted_open, rank_weights(schedule, name), terminal, trading_bps, borrow_bps
-        )
+        name: simulate(bars, rank_weights(schedule, name), terminal, trading_bps, borrow_bps)
         for name in (*PAIR_BASELINES, *PAIR_BASELINES.values())
     }
     start = dates["entry"].iloc[0]
     buy_hold = pd.DataFrame(
         [np.repeat(1 / len(TRADED), len(TRADED))], index=[start], columns=list(TRADED)
     )
-    paths["Buy and hold"] = simulate(adjusted_open, buy_hold, terminal, trading_bps, 0)
-    paths["Cash"] = simulate(adjusted_open, buy_hold * 0, terminal, 0, 0)
+    paths["Buy and hold"] = simulate(bars, buy_hold, terminal, trading_bps, 0)
+    paths["Cash"] = simulate(bars, buy_hold * 0, terminal, 0, 0)
     return paths, schedule
 
 
@@ -293,7 +325,7 @@ def forecast_metrics(schedule):
 
 def block_intervals(paths, draws=4000, block_size=20):
     """Resample aligned daily returns with common circular time blocks."""
-    daily = pd.DataFrame({name: path.daily_return for name, path in paths.items()})
+    daily = pd.DataFrame({name: path.daily_return.iloc[1:] for name, path in paths.items()})
     if daily.isna().any().any():
         raise ValueError("All strategy paths must share identical execution dates")
     count = len(daily)
@@ -328,7 +360,7 @@ def block_intervals(paths, draws=4000, block_size=20):
     return pd.DataFrame(rows)
 
 
-def evaluate_trades(scores, adjusted_open, periods=tuple(PERIOD_BOUNDS)):
+def evaluate_trades(scores, bars, periods=tuple(PERIOD_BOUNDS)):
     main, forecasts, sensitivity, ledgers = [], [], [], []
     scenarios = [
         ("Base", 0, TRADING_BPS, BORROW_BPS),
@@ -337,12 +369,10 @@ def evaluate_trades(scores, adjusted_open, periods=tuple(PERIOD_BOUNDS)):
     ]
     scenarios += [("Trading cost", 0, bps, BORROW_BPS) for bps in (0, 2, 10, 20)]
     scenarios += [("Schedule offset", offset, TRADING_BPS, BORROW_BPS) for offset in range(1, HOLD)]
-    market = adjusted_open["SPY"]
+    market = bars.open_return("SPY")
     for period in periods:
         for label, offset, trading_bps, borrow_bps in scenarios:
-            paths, schedule = backtest(
-                scores, adjusted_open, period, offset, trading_bps, borrow_bps
-            )
+            paths, schedule = backtest(scores, bars, period, offset, trading_bps, borrow_bps)
             all_metrics = pd.DataFrame(
                 [
                     dict(strategy=name, **portfolio_metrics(ledger, market))
@@ -369,17 +399,16 @@ def evaluate_trades(scores, adjusted_open, periods=tuple(PERIOD_BOUNDS)):
     )
 
 
-def model_sensitivity(panel, adjusted_open):
+def model_sensitivity(panel, bars):
     rows = []
+    market = bars.open_return("SPY")
     for window, penalty in ((504, 0.1), (756, 0.01), (756, 1.0)):
         alternative = walk_forward(panel, window, penalty, include_ols=False)
         for period in PERIOD_BOUNDS:
-            schedule, dates = select_schedule(alternative, period)
+            schedule, dates = select_schedule(alternative, period, sessions=bars.open.index)
             forecasts = forecast_metrics(schedule).set_index("model")
             for name in ("Linked ridge", "Own ridge"):
-                ledger = simulate(
-                    adjusted_open, rank_weights(schedule, name), dates["exit"].iloc[-1]
-                )
+                ledger = simulate(bars, rank_weights(schedule, name), dates["exit"].iloc[-1])
                 rows.append(
                     dict(
                         period=period,
@@ -388,7 +417,7 @@ def model_sensitivity(panel, adjusted_open):
                         strategy=name,
                         gain_vs_zero=forecasts.loc[name, "gain_vs_zero"],
                         gain_vs_own=forecasts.loc[name, "gain_vs_own"],
-                        **portfolio_metrics(ledger, adjusted_open["SPY"]),
+                        **portfolio_metrics(ledger, market),
                     )
                 )
     return pd.DataFrame(rows)
@@ -396,9 +425,10 @@ def model_sensitivity(panel, adjusted_open):
 
 def qualifying_strategies(main):
     core = main.loc[
-        main["period"].isin(["Historical replay", "2026 test"])
+        main["period"].isin(["Historical replay", "2026 replay"])
         & main["strategy"].isin(PAIR_BASELINES)
     ].copy()
     core["qualifies"] = core["annual_return"].gt(0) & core["paired_low"].gt(0)
-    checks = core.groupby("strategy")["qualifies"].agg(["sum", "size"])
-    return checks.index[(checks["sum"] == 2) & (checks["size"] == 2)].tolist()
+    checks = core.pivot(index="strategy", columns="period", values="qualifies")
+    checks = checks.reindex(columns=["Historical replay", "2026 replay"])
+    return checks.index[checks.eq(True).all(axis=1)].tolist()

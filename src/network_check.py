@@ -34,13 +34,16 @@ def matching_trees():
             )
 
 
-def compare_networks(scores, adjusted_close, adjusted_open):
+def compare_networks(scores, adjusted_close, bars):
     documented_edges = frozenset(frozenset(edge) for edge in LINKS)
     documented_degrees = Counter(ticker for edge in LINKS for ticker in edge)
     residuals = residual_returns(adjusted_close.pct_change(fill_method=None))
-    periods = ("Historical replay", "2026 test")
-    schedules = {period: select_schedule(scores, period) for period in periods}
+    periods = ("Historical replay", "2026 replay")
+    schedules = {
+        period: select_schedule(scores, period, sessions=bars.open.index) for period in periods
+    }
 
+    market = bars.open_return("SPY")
     rows = []
     for edges in matching_trees():
         edge_set = frozenset(frozenset(edge) for edge in edges)
@@ -53,7 +56,7 @@ def compare_networks(scores, adjusted_close, adjusted_open):
             if ranked["placebo"].isna().any():
                 raise ValueError("All networks must use the same forecast dates")
             orders = rank_weights(ranked, "placebo")
-            path = simulate(adjusted_open, orders, dates["exit"].iloc[-1])
+            path = simulate(bars, orders, dates["exit"].iloc[-1])
             rows.append(
                 dict(
                     period=period,
@@ -61,7 +64,7 @@ def compare_networks(scores, adjusted_close, adjusted_open):
                     documented=edge_set == documented_edges,
                     same_named_degrees=Counter(ticker for edge in edges for ticker in edge)
                     == documented_degrees,
-                    **portfolio_metrics(path, adjusted_open["SPY"]),
+                    **portfolio_metrics(path, market),
                 )
             )
     results = pd.DataFrame(rows)
