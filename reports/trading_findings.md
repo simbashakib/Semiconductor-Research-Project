@@ -2,21 +2,20 @@
 
 **10 December 2026**
 
-Both supply-chain rules made money after assumed costs in the separate
-January–November 2026 test. Both lost money in the 2023–2025 replay.
-The 2026 results alone were too uncertain to establish an improvement over the
-matched own-stock rules. **Neither strategy passed the fixed advancement rule.**
+Both supply-chain rules gained about 16% after assumed costs in the January to
+November 2026 test. Both lost money in the 2023–2025 replay, and the 2026 paired
+intervals include zero. Neither strategy met the threshold for advancement.
 
-## What changed
+## Why trade from the next open?
 
-The [first study](findings.md) used separate close-to-close regressions and
-found little incremental information in linked stocks. This extension pools
-five stocks to estimate a common forecasting model and uses ridge shrinkage to
-reduce the sensitivity of coefficients to correlated inputs. It forecasts the
-five-session return from the next US open, relative to the five-stock basket.
-An unregularized fit on the same inputs, an own-history ridge and a zero forecast
-provide comparisons. The [fixed trading design](trading_design.md) records the
-features, execution rules, costs and threshold set before the extension ran.
+The [first study](findings.md) used close-to-close returns. A signal calculated
+after the close can't capture the overnight move before the next open. The
+trading model forecasts a five-session return beginning at that open, relative
+to the five-stock basket. A common ridge regression pools observations across
+the five stocks and shrinks coefficients on correlated inputs. An
+unregularized fit, an own-history ridge and a zero forecast give three points
+of comparison. The [fixed design](trading_design.md) records these choices
+before the 2026 data were retrieved.
 
 The network consists of ENTG–TSM, ASML–TSM, TSM–NVDA and MU–NVDA. The economic
 hypothesis is that a stock responds with a delay to moves in linked firms.
@@ -83,6 +82,28 @@ interval of −13.6 to +100.8 points. These paired intervals use 20-session
 circular blocks and allow for the two strategy comparisons per period.
 The wide intervals reflect the short sample and volatile paths.
 
+## Does the documented network matter?
+
+The matched own-stock rule controls for the act of ranking, but a gain
+could still come from including other semiconductor stocks. To check that,
+I replayed linked residual momentum on all **60 labelings** of the same
+five-stock tree. The signal, exposure, rebalance dates and costs stay fixed.
+Three of the labelings also preserve the number of links for each named stock.
+
+| Period | Documented network, annualized net | Median across 60 labelings | Documented rank | Best alternative with the same named-stock degrees |
+| --- | ---: | ---: | ---: | ---: |
+| 2023–2025 replay | −0.36% | −3.06% | 22/60 | +5.65% |
+| 2026 test | +19.15% | +4.19% | 16/60 | +21.17% |
+
+The documented links finish above the median in both periods, but the same
+degree-preserving alternative does better in both. The actual supplier links
+may matter, though this comparison gives limited evidence that they drove the
+gains. All labels share the same stocks and dates, and I ran this check after
+seeing the original results. These ranks are descriptive rather than
+p-values. [All 120 network replays](network_placebos.csv).
+
+![Annualized returns across alternative supply-chain networks](network_placebos.png)
+
 ## Robustness and decision
 
 - At 20 bp per side and base borrow, 2026 annualized net returns fell to 12.3%
@@ -96,10 +117,10 @@ The wide intervals reflect the short sample and volatile paths.
   versus 18.3% in the base fit. At the strongest penalty, the own-history
   strategy surpassed the linked strategy.
 
-Both strategies are useful research comparisons. Neither meets the criterion
-of positive net returns and a positive paired interval in both later periods.
-The result provides some short-period evidence to monitor, with insufficient
-evidence for a deployable strategy.
+The advance rule requires positive net returns and a positive paired interval
+in both later periods. Neither strategy qualifies. The 2026 gains warrant
+attention in a future fixed-rule test, given the losses in the prior replay
+and the sensitivity to rebalance day.
 
 The selected universe is small and retrospective. Adjusted opens approximate
 total-return marks. The simulation assumes fills at published opens plus

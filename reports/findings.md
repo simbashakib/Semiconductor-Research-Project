@@ -20,11 +20,10 @@ for the forecast target's own return, the broad market and a semiconductor peer
 basket. Return predictability would be consistent with several explanations,
 including delayed information transmission.
 
-Historical research motivates this distinction. Cohen and Frazzini found
-customer-to-supplier predictability in a sample of firms with disclosed major
-customers. Menzly and Ozbas found cross-predictability among linked industries.
-Their results motivate the directions tested here. Our firm-level daily signals,
-control variables and time periods define a different experiment.
+I test both directions because news may reach either side first. Cohen and
+Frazzini studied returns of firms with disclosed major customers. Menzly and
+Ozbas found evidence of prediction across linked industries. This study tests
+selected company pairs using daily returns and more recent periods.
 [Cohen and Frazzini (2008)](https://doi.org/10.1111/j.1540-6261.2008.01379.x).
 [Menzly and Ozbas (2010)](https://doi.org/10.1111/j.1540-6261.2010.01578.x).
 
@@ -36,9 +35,9 @@ control variables and time periods define a different experiment.
 | Micron–NVIDIA | NVIDIA names Micron among its memory suppliers. [NVIDIA FY2022 Form 10-K](https://www.sec.gov/Archives/edgar/data/1045810/000104581022000036/nvda-20220130.htm) |
 | Copper → semiconductor basket | CPER provides a traded proxy for copper futures exposure. Roll, fund and liquidity effects can separate it from spot copper and from prices fabs pay for inputs. [CPER FY2024 Form 10-K](https://www.sec.gov/Archives/edgar/data/1479247/000141057825000235/usci-20241231x10k.htm) |
 
-The disclosures establish dated evidence for selecting links. They do not
-establish that exposure was constant or publicly documented throughout the
-sample. The links are fixed retrospectively and disclosures are not model inputs.
+The links are fixed retrospectively. The models use price histories, and the
+filings only guide pair selection. The extent and timing of the underlying
+commercial exposures are unknown for parts of the sample.
 
 ## Data and analysis
 
@@ -128,16 +127,14 @@ including window and overlap sensitivities. The
 [executed notebook](../notebooks/03_forecast_validation.ipynb) presents the
 pair-by-horizon comparison and reproduces the main results.
 
-## Trading decision and limits
+## Decision
 
-Close the project with a **no-trade decision for these specifications**. The
-advance rule required positive baseline and historical-mean comparisons,
-corrected significance in both periods and a positive baseline comparison
-under the shorter training window. Zero candidates qualified. Trading P&L
-was therefore not estimated. An executable follow-up would require a
-target starting at the next feasible entry, alongside market-exposure,
-turnover, spread, fee, slippage and borrowing assumptions. Costs can materially
-alter the value of a forecast signal.
+None of the close-to-close models met the threshold for advancement. The rule
+required gains over both the baseline and historical mean, corrected significance
+in both periods, and a positive baseline comparison under the shorter training
+window. The [separate trading experiment](trading_findings.md) uses a next-open
+target and evaluates explicit execution and cost assumptions. Trading costs can
+change the value of a forecast signal.
 [Novy-Marx and Velikov (2016)](https://www.nber.org/papers/w20721).
 
 The conclusion concerns a small, retrospectively chosen universe and linear

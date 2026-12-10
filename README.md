@@ -1,36 +1,35 @@
-# Semiconductor Supply-Chain Alpha
+# Does supply-chain information predict semiconductor returns?
 
-A Python research project on whether returns from economically linked companies
-and a copper futures fund improve forecasts of semiconductor equity returns.
-The study covers 2010–2025 and forecasts returns over **1, 5, 20 and 60 US
-trading sessions**.
+I started with seven semiconductor stocks that appeared to move together and
+asked whether the companies' business relationships could explain some of that
+movement. The project tests a narrower question: whether a supplier's or
+customer's return helps predict the other company's future return after
+controlling for market, sector and own-stock history.
 
-The rolling models found same-day co-movement but no reliable incremental
-forecast improvement. In the main Entegris → TSMC test, adding Entegris history
-increased next-session forecast MSE by **2.18%** in 2023–2025. No specification
-qualified for trading research.
+**Result.** Same-day co-movement survived a SPY adjustment. The forecast
+improvement did not persist. Adding Entegris history raised next-session TSMC
+forecast error by 2.18% in the 2023–2025 test. The two next-open long–short
+rules gained 16.20% and 16.93% net in the shorter 2026 test, but lost money in
+the 2023–2025 replay. In a follow-up comparison, a network with the same
+number of links per stock beat the documented supplier network in both
+periods. Neither rule qualified for advancement.
 
-Start with the [research report](reports/findings.md) and the
-[executed forecast notebook](notebooks/03_forecast_validation.ipynb).
-The [fixed design](reports/design.md), [all forecast scores](reports/forecast_scores.csv)
-and [data audit](reports/data_audit.csv) document the evaluation.
+| Question | Analysis | Evidence |
+| --- | --- | --- |
+| Do the stocks move together? | Daily correlations and SPY regressions on the original seven stocks | [Equity notebook](notebooks/01_semiconductor_equity_analysis.ipynb) |
+| Does Entegris appear to lead TSMC? | Two-way lead–lag check and a nested OLS pilot | [Entegris–TSMC notebook](notebooks/02_upstream_relationships.ipynb) |
+| Do linked stocks or copper help forecasts? | Eight directed equity links and one copper-fund signal at 1, 5, 20 and 60 sessions | [Forecast report](reports/findings.md) · [Notebook](notebooks/03_forecast_validation.ipynb) · [Scores](reports/forecast_scores.csv) |
+| Does the signal survive execution and costs? | Five-session next-open trades, paired strategy baselines, and alternative supply-chain networks | [Trading report](reports/trading_findings.md) · [Notebook](notebooks/04_trading_backtest.ipynb) · [Scores](reports/trading_scores.csv) |
 
-The follow-up [trading report](reports/trading_findings.md) tests executable
-five-session returns using pooled ridge forecasts and a simpler linked-stock
-ranking. It extends the data to November 2026 and compares both rules with
-matched controls after trading and borrow costs. Both linked rules gained in
-the 2026 test and lost money in the 2023–2025 replay. See the
-[executed backtest notebook](notebooks/04_trading_backtest.ipynb) and
-[fixed trading design](reports/trading_design.md).
+The [industry map](references/map%20of%20the%20space.md) and
+[Entegris–TSMC note](references/entegris_tsmc.md) explain the economic rationale.
+The [forecast design](reports/design.md) and [trading design](reports/trading_design.md)
+record the original test rules. The network comparison is a follow-up run on
+the periods already evaluated.
 
-The [original equity notebook](notebooks/01_semiconductor_equity_analysis.ipynb)
-and [Entegris–TSMC pilot](notebooks/02_upstream_relationships.ipynb) show how the
-hypotheses developed. The [industry map](references/map%20of%20the%20space.md)
-and [supplier note](references/entegris_tsmc.md) provide economic context.
+## Run the notebooks
 
-## Reproduce the forecast study
-
-Create the project environment from the repository root.
+From the repository root:
 
 ```bash
 conda env create -f environment.yml
@@ -41,16 +40,16 @@ python src/acquire_prices.py trading_final
 python -m unittest discover -s tests -v
 ```
 
-Open `notebooks/03_forecast_validation.ipynb` or
-`notebooks/04_trading_backtest.ipynb` in VS Code, select the
-`semiconductor-research` kernel, and choose **Run All**. Use any matching
-snapshot pairs (.csv and .json) already present under `data/raw/`. The
-original forecast study uses the first two snapshots.
-The downloader refuses to overwrite snapshots. The executed notebook contains
-the retrieval timestamps and SHA-256 hashes of the inputs used in the report.
+Select the `semiconductor-research` kernel in VS Code and run the notebook
+from top to bottom. The first two notebooks need only the development
+snapshot. The forecast notebook also needs `final`, and the trading notebook
+needs all three. Skip any download for which you already have the CSV and
+its matching manifest. The downloader refuses to overwrite an existing
+snapshot. The notebook outputs include the hashes of the original inputs.
 Fresh Yahoo downloads can differ if the provider revises its history.
 
-Raw vendor tables and session-level forecasts stay under the ignored
-`data/raw/` and `data/processed/` directories. The repository carries the
-pipeline, aggregate evidence and saved notebook outputs. The local research
-protocol and log document project decisions.
+Saved notebook outputs and aggregate tables can be reviewed without a download.
+The raw quotes and dated forecasts stay local. The [data audit](reports/data_audit.csv)
+records coverage and zero-volume quotes, including periods when the copper
+fund traded infrequently. The [CI workflow](.github/workflows/checks.yml)
+runs style checks and tests with synthetic inputs.

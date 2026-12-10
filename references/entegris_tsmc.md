@@ -1,7 +1,8 @@
 # Entegris–TSMC relationship
 
-Report review: 18 November 2026. This is an economic screening note, not evidence
-of return predictability.
+Reviewed on 18 November 2026. The filings establish why the pair is worth
+testing. The [pilot notebook](../notebooks/02_upstream_relationships.ipynb)
+examines the stock returns separately.
 
 ## Product and economic role
 
@@ -18,15 +19,14 @@ nor TSMC's expenditure on Entegris is established by these disclosures.
 
 ## Historical relationship evidence
 
-Page numbers distinguish printed pages from PDF viewer pages because the TSMC
-files contain two-page spreads. Report years below are not publication dates;
-exact public release dates have not been verified.
+Page numbers distinguish printed pages from PDF pages. The table uses fiscal
+report years. Public release dates for the material listings are unverified.
 
 | Source | Location | What it establishes | Limitations |
 | --- | --- | --- | --- |
-| [TSMC 2015 annual report](<TSMC annual reports/e_11.pdf>) | Printed pp. 70–71; PDF p. 37 | Entegris appears under chemicals and gases in the raw-materials table. Earliest such listing located in the supplied collection. | Does not establish the relationship's start date or its existence in 2010. |
-| [TSMC 2018 annual report](<TSMC annual reports/e_all_5.pdf>) | Section 5.3.4, printed pp. 78–79; PDF p. 41 | Repeats those categories and describes sourcing and quality controls. | The market-status column describes major worldwide suppliers; a listing is weaker evidence than a bilateral contract. |
-| [TSMC 2022 annual report](<TSMC annual reports/2022 Annual Report-E.pdf>) | Raw Materials Supply, printed pp. 104–105; PDF p. 54 | Entegris remains listed in both categories. | Does not quantify purchases, process exposure or switching costs. |
+| [TSMC 2015 annual report](https://investor.tsmc.com/static/annualReports/2015/english/pdf/e_11.pdf#page=37) | Printed pp. 70–71 | Entegris appears under chemicals and gases in the earliest report in the reviewed collection that lists it. | Start date and 2010 status are unknown. |
+| [TSMC 2018 annual report](https://investor.tsmc.com/static/annualReports/2018/english/ebook/files/basic-html/page80.html) | Section 5.3.4, printed p. 78 | TSMC repeats the listing and describes sourcing and quality controls. | The table describes major global suppliers. |
+| [TSMC 2022 annual report](https://investor.tsmc.com/static/annualReports/2022/english/ebook/files/basic-html/page106.html) | Raw Materials Supply, printed p. 104 | Entegris is still listed in both categories. | Purchases, process exposure and switching costs are unknown. |
 
 The named category listings support Entegris as an economically relevant
 candidate. They do not by themselves prove continuous bilateral purchasing

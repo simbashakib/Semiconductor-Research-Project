@@ -5,7 +5,15 @@ import pandas as pd
 import statsmodels.api as sm
 
 from src.trading_study import (
-    ASSETS, HOLD, PEERS, RISK_WINDOW, TRADED, make_panel, residual_returns, simulate, walk_forward,
+    ASSETS,
+    HOLD,
+    PEERS,
+    RISK_WINDOW,
+    TRADED,
+    make_panel,
+    residual_returns,
+    simulate,
+    walk_forward,
 )
 
 
@@ -23,7 +31,9 @@ class TradingStudyTests(unittest.TestCase):
         expected_borrow = (0.5 * invested * 3 + 0.45 * invested) * 0.01 / 365
         expected_exit_fee = 1.01 * invested * 0.0005
         self.assertAlmostEqual(net["borrow_fee"].sum(), expected_borrow)
-        self.assertAlmostEqual(net["nav"].iloc[-1], 1.2 * invested - expected_borrow - expected_exit_fee)
+        self.assertAlmostEqual(
+            net["nav"].iloc[-1], 1.2 * invested - expected_borrow - expected_exit_fee
+        )
         self.assertAlmostEqual((1 + net["daily_return"]).prod(), net["nav"].iloc[-1])
 
     def test_rebalance_nets_existing_holdings(self):
@@ -37,16 +47,19 @@ class TradingStudyTests(unittest.TestCase):
     def test_market_residual_and_forecast_use_only_available_data(self):
         rng = np.random.default_rng(671)
         dates = pd.bdate_range("2014-01-01", "2016-02-01")
-        returns = pd.DataFrame(rng.normal(0, 0.014, (len(dates), len(ASSETS))),
-                               index=dates, columns=ASSETS)
+        returns = pd.DataFrame(
+            rng.normal(0, 0.014, (len(dates), len(ASSETS))), index=dates, columns=ASSETS
+        )
         close = 100 * (1 + returns).cumprod()
         open_ = close * rng.uniform(0.99, 1.01, close.shape)
         origin = dates.get_indexer([pd.Timestamp("2016-01-04")])[0]
-        history = returns.iloc[origin - RISK_WINDOW:origin]
+        history = returns.iloc[origin - RISK_WINDOW : origin]
         factors = returns[["SPY"]].assign(peer=returns[list(PEERS)].mean(axis=1))
         fitted = sm.OLS(history["TSM"], sm.add_constant(factors.loc[history.index])).fit()
-        expected = returns["TSM"].iloc[origin] - fitted.predict(
-            sm.add_constant(factors.iloc[[origin]], has_constant="add")).iloc[0]
+        expected = (
+            returns["TSM"].iloc[origin]
+            - fitted.predict(sm.add_constant(factors.iloc[[origin]], has_constant="add")).iloc[0]
+        )
         self.assertAlmostEqual(residual_returns(returns)["TSM"].iloc[origin], expected)
 
         original = walk_forward(make_panel(close, open_), window=35)
@@ -54,11 +67,13 @@ class TradingStudyTests(unittest.TestCase):
         altered.loc[dates[origin + 1], "TSM"] *= 1.15
         revised = walk_forward(make_panel(close, altered), window=35)
         fixed = ["Linked ridge", "Own ridge", "Linked OLS"]
-        pd.testing.assert_frame_equal(original.loc[dates[origin], fixed],
-                                      revised.loc[dates[origin], fixed])
+        pd.testing.assert_frame_equal(
+            original.loc[dates[origin], fixed], revised.loc[dates[origin], fixed]
+        )
         row = original.loc[(dates[origin], "TSM")]
-        forward = (open_[list(TRADED)].iloc[origin + HOLD + 1]
-                   / open_[list(TRADED)].iloc[origin + 1] - 1)
+        forward = (
+            open_[list(TRADED)].iloc[origin + HOLD + 1] / open_[list(TRADED)].iloc[origin + 1] - 1
+        )
         self.assertAlmostEqual(row.actual, forward["TSM"] - forward.mean())
         self.assertEqual(row.entry, dates[origin + 1])
         self.assertEqual(row.exit, dates[origin + HOLD + 1])
